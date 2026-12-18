@@ -1,67 +1,121 @@
-function parsePriceClient(product) {
-  const raw =
-    product?.priceUsd ??
-    product?.price ??
-    product?.precioUsd ??
-    product?.precio ??
-    0;
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Lector de Precios | Escáner</title>
+    <link rel="icon" href="data:,">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
 
-  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+    <style>
+        :root {
+            --epa-yellow: #facc15;
+            --epa-yellow-soft: #fde047;
+            --epa-cyan: #0284c7;
+            --epa-cyan-dark: #0369a1;
+            --epa-navy: #0f172a;
+        }
 
-  let limpio = String(raw).replace(/\s+/g, '').replace(/usd|\$/gi, '').trim();
-  if (!limpio) return 0;
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f4f7fb;
+            -webkit-tap-highlight-color: transparent;
+        }
 
-  if (limpio.indexOf('.') !== -1 && limpio.indexOf(',') !== -1) {
-    limpio = limpio.lastIndexOf(',') > limpio.lastIndexOf('.')
-      ? limpio.replace(/\./g, '').replace(',', '.')
-      : limpio.replace(/,/g, '');
-  } else if (limpio.indexOf(',') !== -1) {
-    limpio = /,\d{1,2}$/.test(limpio) ? limpio.replace(',', '.') : limpio.replace(/,/g, '');
-  }
+        #reader {
+            width: 100%;
+            min-height: 240px;
+            border: none !important;
+            border-radius: 0.75rem;
+            overflow: hidden;
+            background: #0b192c;
+        }
 
-  const num = Number(limpio);
-  return Number.isFinite(num) ? num : 0;
-}
+        #reader video {
+            width: 100% !important;
+            height: 240px !important;
+            border-radius: 0.75rem;
+            object-fit: cover !important;
+            display: block;
+        }
 
-function renderProductCard(product) {
-  const priceUsd = parsePriceClient(product);
-  const bsAmount = formatBs(priceUsd);
+        #reader__dashboard_section_csr button {
+            background-color: var(--epa-cyan);
+            color: #ffffff;
+            border: none;
+            padding: 0.5rem 1rem;
+            border-radius: 0.5rem;
+            font-weight: 600;
+            font-size: 0.875rem;
+            margin-top: 0.5rem;
+            cursor: pointer;
+        }
 
-  resultSection.classList.remove('hidden');
-  resultSection.innerHTML = `
-    <div class="bg-white rounded-2xl shadow-md border border-sky-900/15 overflow-hidden animate-result">
-      <div class="bg-sky-50 border-b border-sky-100 px-4 py-2.5 flex items-center justify-between gap-2">
-        <span class="text-[11px] font-extrabold uppercase tracking-wider text-[#0369a1] bg-[#fde047] px-2.5 py-0.5 rounded-md">
-          Producto Encontrado
-        </span>
-        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>En catálogo
-        </span>
-      </div>
-      <div class="p-4">
-        <h2 class="text-lg font-bold text-[#0f172a] leading-snug">${product.name || 'Sin descripción'}</h2>
-        <div class="mt-4 bg-[#0284c7] text-white rounded-xl p-4 flex items-end justify-between gap-2 border-b-4 border-[#facc15]">
-          <div>
-            <p class="text-[11px] uppercase tracking-wider text-sky-100 font-semibold">Precio USD</p>
-            <p class="text-4xl font-extrabold tracking-tight text-white leading-none mt-1">$${priceUsd.toFixed(2)}</p>
-          </div>
-          ${settings.bcvRate > 0 ? `
-          <div class="text-right">
-            <p class="text-[11px] uppercase tracking-wider text-[#fde047] font-semibold">Ref. Bolívares</p>
-            <p class="text-xl font-bold text-[#fde047] leading-tight mt-0.5">Bs. ${bsAmount}</p>
-          </div>` : ''}
-        </div>
-        <div class="mt-3.5 grid grid-cols-2 gap-2 text-xs">
-          <div class="bg-sky-50/70 rounded-lg px-3 py-2 border border-sky-200/70">
-            <span class="text-[#0284c7] block text-[10px] uppercase font-bold">Código de Barras</span>
-            <span class="font-mono font-semibold text-slate-700">${product.barcode || 'N/A'}</span>
-          </div>
-          <div class="bg-sky-50/70 rounded-lg px-3 py-2 border border-sky-200/70">
-            <span class="text-[#0284c7] block text-[10px] uppercase font-bold">SKU Interno</span>
-            <span class="font-mono font-semibold text-slate-700">${product.sku || 'N/A'}</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  `;
-}
+        #reader__dashboard_section_swaplink,
+        #reader img[alt="Info icon"] {
+            display: none !important;
+        }
+
+        @keyframes slideUpFade {
+            from { opacity: 0; transform: translateY(12px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .animate-result {
+            animation: slideUpFade 0.25s ease-out forwards;
+        }
+
+        @keyframes scanLine {
+            0% { top: 15%; opacity: 0; }
+            20% { opacity: 1; }
+            80% { opacity: 1; }
+            100% { top: 85%; opacity: 0; }
+        }
+
+        .scan-line {
+            position: absolute;
+            left: 10%;
+            right: 10%;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, var(--epa-yellow-soft), transparent);
+            box-shadow: 0 0 8px var(--epa-yellow);
+            animation: scanLine 2.2s linear infinite;
+            pointer-events: none;
+            z-index: 10;
+        }
+    </style>
+</head>
+<body class="text-slate-800 min-h-screen flex flex-col">
+
+    <!-- Barra Superior Amarilla con Acentos Azul Cieno -->
+    <header class="bg-[#facc15] text-[#0f172a] shadow-md sticky top-0 z-30 border-b-4 border-[#0284c7]">
+        <div class="max-w-lg mx-auto px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="bg-[#0284c7] text-[#fef08a] px-2.5 py-1.5 rounded-lg shadow-inner flex items-center gap-1.5 shrink-0">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 7V5a2 2 0 012-2h2m10 0h2a2 2 0 012 2v2m0 10v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2M7 8v8m3-8v8m4-8v8m3-8v8" />
+                    </svg>
+                    <span class="text-xs font-black tracking-wider">EPA</span>
+                </div>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <h1 class="text-base font-extrabold leading-tight tracking-tight text-[#0369a1] truncate">Lector de Precios</h1>
+                        <span class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[#0284c7] text-white shrink-0">T-05</span>
+                    </div>
+                    <div class="flex items-center gap-1.5 text-[11px] text-[#0f172a] font-semibold">
+                        <span id="modeBadge" class="inline-block w-2 h-2 rounded-full bg-[#0284c7]"></span>
+                        <span id="modeText" class="text-[#0369a1]">Google Sheets</span>
+                        <span class="text-[#0284c7]">•</span>
+                        <span>BCV: <strong id="headerBcvRate" class="text-[#0f172a]">0.00</strong> Bs.</span>
+                        <button id="refreshRateBtn" type="button" title="Actualizar tasa del día" class="ml-0.5 text-[#0369a1] hover:text-[#0f172a] transition">↻</button>
+                    </div>
+                </div>
+            </div>
+
+            <button id="openSettingsBtn" type="button" aria-label="Configuración" class="p-2 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] active:scale-95 transition text-[#fef08a] shrink-0">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M10.
