@@ -1,4 +1,3 @@
-HTML
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -29,19 +28,19 @@ HTML
 
         #reader {
             width: 100%;
+            min-height: 240px;
             border: none !important;
             border-radius: 0.75rem;
             overflow: hidden;
             background: #0b192c;
         }
 
-        #reader:empty {
-            display: none;
-        }
-
         #reader video {
+            width: 100% !important;
+            height: 240px !important;
             border-radius: 0.75rem;
-            object-fit: cover;
+            object-fit: cover !important;
+            display: block;
         }
 
         #reader__dashboard_section_csr button {
@@ -56,7 +55,8 @@ HTML
             cursor: pointer;
         }
 
-        #reader__dashboard_section_swaplink {
+        #reader__dashboard_section_swaplink,
+        #reader img[alt="Info icon"] {
             display: none !important;
         }
 
@@ -130,7 +130,7 @@ HTML
 
         <!-- Tarjeta del Escáner -->
         <section class="bg-white rounded-2xl shadow-sm border border-sky-900/10 p-3.5">
-            <div class="relative rounded-xl overflow-hidden bg-[#0b192c] min-h-[210px] w-full flex items-center justify-center">
+            <div class="relative rounded-xl overflow-hidden bg-[#0b192c] min-h-[240px] w-full flex items-center justify-center">
                 <div id="reader" class="w-full"></div>
                 <div id="scanLineOverlay" class="scan-line hidden"></div>
 
@@ -419,15 +419,70 @@ HTML
         const scanLineOverlay = document.getElementById('scanLineOverlay');
         const cameraError = document.getElementById('cameraError');
 
+        function limpiarStreamsColgados() {
+            const readerEl = document.getElementById('reader');
+            const videos = readerEl ? readerEl.querySelectorAll('video') : [];
+            videos.forEach(vid => {
+                try {
+                    const stream = vid.srcObject;
+                    if (stream && typeof stream.getTracks === 'function') {
+                        stream.getTracks().forEach(t => t.stop());
+                    }
+                    vid.srcObject = null;
+                } catch (e) {}
+            });
+        }
+
+        async function resolverCamaraTrasera() {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                throw new Error('InsecureContextOrNoMedia');
+            }
+            if (typeof Html5Qrcode.getCameras === 'function') {
+                const cameras = await Html5Qrcode.getCameras();
+                if (Array.isArray(cameras) && cameras.length > 0) {
+                    const trasera = cameras.find(c => /back|rear|environment|trasera|ambiente/i.test(c.label || ''));
+                    return (trasera || cameras[cameras.length - 1]).id;
+                }
+            }
+            return { facingMode: { ideal: 'environment' } };
+        }
+
+        function describirErrorCamara(err) {
+            const name = String(err?.name || err?.message || err || '');
+            if (!window.isSecureContext && location.hostname !== 'localhost') {
+                return 'El navegador bloquea la cámara fuera de HTTPS. Abre la app desde HTTPS (GitHub Pages).';
+            }
+            if (/NotAllowedError|Permission/i.test(name)) {
+                return 'Permiso de cámara denegado. Habilítalo en Ajustes del sitio del navegador y recarga.';
+            }
+            if (/NotReadableError|TrackStartError|AbortError/i.test(name)) {
+                return 'La cámara está ocupada por otra app o pestaña. Ciérrala y reintenta.';
+            }
+            if (/NotFoundError|DevicesNotFoundError/i.test(name)) {
+                return 'No se detectó cámara disponible en este dispositivo.';
+            }
+            return `No se pudo iniciar el video (${name || 'Error desconocido'}). Usa la búsqueda manual.`;
+        }
+
         async function startScanner() {
             cameraError.classList.add('hidden');
+            toggleScanBtn.disabled = true;
+            toggleScanText.textContent = 'Abriendo cámara...';
+
             try {
-                if (!html5QrCode) html5QrCode = new Html5Qrcode("reader");
+                if (html5QrCode && isScanning) {
+                    await stopScanner();
+                }
+                limpiarStreamsColgados();
+
+                if (!html5QrCode) html5QrCode = new Html5Qrcode('reader');
 
                 const config = {
                     fps: 12,
-                    qrbox: { width: 250, height: 150 },
-                    aspectRatio: 1.333333,
+                    qrbox: (viewfinderWidth, viewfinderHeight) => ({
+                        width: Math.min(280, Math.floor(viewfinderWidth * 0.8)),
+                        height: Math.min(150, Math.floor(viewfinderHeight * 0.55))
+                    }),
                     formatsToSupport: [
                         Html5QrcodeSupportedFormats.EAN_13,
                         Html5QrcodeSupportedFormats.EAN_8,
@@ -440,7 +495,21 @@ HTML
                 };
 
                 cameraPlaceholder.classList.add('hidden');
-                await html5QrCode.start({ facingMode: "environment" }, config, onScanSuccess, () => {});
+
+                const target = await resolverCamaraTrasera();
+                try {
+                    await html5QrCode.start(target, config, onScanSuccess, () => {});
+                } catch (firstErr) {
+                    // Reintento con facingMode genérico si el deviceId falló
+                    await html5QrCode.start({ facingMode: 'environment' }, config, onScanSuccess, () => {});
+                }
+
+                // Verificar que el <video> realmente tenga frames activos
+                await new Promise(resolve => setTimeout(resolve, 600));
+                const videoEl = document.querySelector('#reader video');
+                if (videoEl && videoEl.readyState === 0) {
+                    try { await videoEl.play(); } catch (e) {}
+                }
 
                 isScanning = true;
                 scanLineOverlay.classList.remove('hidden');
@@ -448,244 +517,8 @@ HTML
                 toggleScanBtn.classList.replace('bg-[#0284c7]', 'bg-red-600');
                 toggleScanBtn.classList.replace('hover:bg-[#0369a1]', 'hover:bg-red-700');
             } catch (err) {
+                isScanning = false;
+                limpiarStreamsColgados();
                 cameraPlaceholder.classList.remove('hidden');
                 scanLineOverlay.classList.add('hidden');
-                cameraError.textContent = 'No se pudo acceder a la cámara. Verifica los permisos o usa la búsqueda manual.';
-                cameraError.classList.remove('hidden');
-            }
-        }
-
-        async function stopScanner() {
-            if (html5QrCode && isScanning) {
-                try { await html5QrCode.stop(); } catch (e) {}
-            }
-            isScanning = false;
-            scanLineOverlay.classList.add('hidden');
-            cameraPlaceholder.classList.remove('hidden');
-            toggleScanText.textContent = 'Iniciar Escáner';
-            toggleScanBtn.classList.replace('bg-red-600', 'bg-[#0284c7]');
-            toggleScanBtn.classList.replace('hover:bg-red-700', 'hover:bg-[#0369a1]');
-        }
-
-        function onScanSuccess(decodedText) {
-            const now = Date.now();
-            if (decodedText === lastScanCode && now - lastScanTime < 2500) return;
-            lastScanCode = decodedText;
-            lastScanTime = now;
-
-            playBeep();
-            document.getElementById('manualInput').value = decodedText;
-            document.getElementById('clearInputBtn').classList.remove('hidden');
-            lookupProduct(decodedText);
-        }
-
-        toggleScanBtn.addEventListener('click', () => (isScanning ? stopScanner() : startScanner()));
-
-        async function lookupProduct(query) {
-            const cleanQuery = String(query || '').trim();
-            if (!cleanQuery) return;
-
-            const apiUrl = (settings.apiUrl || DEFAULT_API_URL).trim();
-            if (!apiUrl) {
-                renderError('Falta configurar la URL de Google Apps Script en el menú de Configuración.');
-                return;
-            }
-
-            renderLoading();
-
-            try {
-                const url = `${apiUrl}?code=${encodeURIComponent(cleanQuery)}`;
-                const response = await fetch(url);
-                if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                const data = await response.json();
-
-                if (data && data.ok === true) {
-                    renderProductCard(data);
-                    addToHistory(data);
-                } else {
-                    renderNotFound(cleanQuery);
-                }
-            } catch (err) {
-                renderError('No se pudo conectar con Google Sheets. Verifica tu conexión o el despliegue del script.');
-            }
-        }
-
-        const resultSection = document.getElementById('resultSection');
-
-        function formatBs(usdPrice) {
-            const rate = Number(settings.bcvRate || 0);
-            return (usdPrice * rate).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        }
-
-        function renderLoading() {
-            resultSection.classList.remove('hidden');
-            resultSection.innerHTML = `
-                <div class="bg-white rounded-2xl shadow-sm border border-sky-900/10 py-7 flex items-center justify-center">
-                    <div class="w-8 h-8 border-4 border-[#0284c7] border-t-[#facc15] rounded-full animate-spin"></div>
-                </div>
-            `;
-        }
-
-        function renderProductCard(product) {
-            const priceUsd = Number(product.priceUsd || 0);
-            const bsAmount = formatBs(priceUsd);
-
-            resultSection.classList.remove('hidden');
-            resultSection.innerHTML = `
-                <div class="bg-white rounded-2xl shadow-md border border-sky-900/15 overflow-hidden animate-result">
-                    <div class="bg-sky-50 border-b border-sky-100 px-4 py-2.5 flex items-center justify-between gap-2">
-                        <span class="text-[11px] font-extrabold uppercase tracking-wider text-[#0369a1] bg-[#fde047] px-2.5 py-0.5 rounded-md">
-                            Producto Encontrado
-                        </span>
-                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
-                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>En catálogo
-                        </span>
-                    </div>
-                    <div class="p-4">
-                        <h2 class="text-lg font-bold text-[#0f172a] leading-snug">${product.name || 'Sin descripción'}</h2>
-                        <div class="mt-4 bg-[#0284c7] text-white rounded-xl p-4 flex items-end justify-between gap-2 border-b-4 border-[#facc15]">
-                            <div>
-                                <p class="text-[11px] uppercase tracking-wider text-sky-100 font-semibold">Precio USD</p>
-                                <p class="text-4xl font-extrabold tracking-tight text-white leading-none mt-1">$${priceUsd.toFixed(2)}</p>
-                            </div>
-                            ${settings.bcvRate > 0 ? `
-                            <div class="text-right">
-                                <p class="text-[11px] uppercase tracking-wider text-[#fde047] font-semibold">Ref. Bolívares</p>
-                                <p class="text-xl font-bold text-[#fde047] leading-tight mt-0.5">Bs. ${bsAmount}</p>
-                            </div>` : ''}
-                        </div>
-                        <div class="mt-3.5 grid grid-cols-2 gap-2 text-xs">
-                            <div class="bg-sky-50/70 rounded-lg px-3 py-2 border border-sky-200/70">
-                                <span class="text-[#0284c7] block text-[10px] uppercase font-bold">Código de Barras</span>
-                                <span class="font-mono font-semibold text-slate-700">${product.barcode || 'N/A'}</span>
-                            </div>
-                            <div class="bg-sky-50/70 rounded-lg px-3 py-2 border border-sky-200/70">
-                                <span class="text-[#0284c7] block text-[10px] uppercase font-bold">SKU Interno</span>
-                                <span class="font-mono font-semibold text-slate-700">${product.sku || 'N/A'}</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            `;
-        }
-
-        function renderNotFound(code) {
-            resultSection.classList.remove('hidden');
-            resultSection.innerHTML = `
-                <div class="bg-white rounded-2xl shadow-sm border border-amber-300 p-5 text-center animate-result">
-                    <h3 class="font-bold text-[#0369a1]">Producto no encontrado</h3>
-                    <p class="text-xs text-slate-500 mt-1">No se encontró ningún registro para <strong class="font-mono text-slate-700">${code}</strong> en Google Sheets.</p>
-                </div>
-            `;
-        }
-
-        function renderError(message) {
-            resultSection.classList.remove('hidden');
-            resultSection.innerHTML = `
-                <div class="bg-red-50 rounded-2xl border border-red-200 p-5 text-center animate-result">
-                    <h3 class="font-bold text-red-700 text-sm">Error de conexión</h3>
-                    <p class="text-xs text-red-600 mt-1">${message}</p>
-                </div>
-            `;
-        }
-
-        function addToHistory(product) {
-            const code = product.barcode || product.sku;
-            scanHistory = scanHistory.filter(item => (item.barcode || item.sku) !== code);
-            scanHistory.unshift({
-                barcode: product.barcode,
-                sku: product.sku,
-                name: product.name,
-                priceUsd: Number(product.priceUsd || 0),
-                time: new Date().toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })
-            });
-            if (scanHistory.length > 10) scanHistory = scanHistory.slice(0, 10);
-            try { localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(scanHistory)); } catch (e) {}
-            renderHistory();
-        }
-
-        function renderHistory() {
-            const historySection = document.getElementById('historySection');
-            const historyList = document.getElementById('historyList');
-            if (!scanHistory.length) {
-                historySection.classList.add('hidden');
-                return;
-            }
-            historySection.classList.remove('hidden');
-            historyList.innerHTML = scanHistory.map(item => `
-                <li class="py-2.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-sky-50/70 rounded-lg px-1.5 transition" onclick="reSearch('${item.barcode || item.sku}')">
-                    <div class="min-w-0">
-                        <p class="text-xs font-semibold text-slate-800 truncate">${item.name}</p>
-                        <p class="text-[11px] font-mono text-[#0284c7]">${item.sku || item.barcode} • ${item.time}</p>
-                    </div>
-                    <div class="text-right shrink-0">
-                        <p class="text-sm font-bold text-[#0369a1]">$${Number(item.priceUsd).toFixed(2)}</p>
-                    </div>
-                </li>
-            `).join('');
-        }
-
-        window.reSearch = function(code) {
-            document.getElementById('manualInput').value = code;
-            document.getElementById('clearInputBtn').classList.remove('hidden');
-            lookupProduct(code);
-        };
-
-        document.getElementById('clearHistoryBtn').addEventListener('click', () => {
-            scanHistory = [];
-            localStorage.removeItem(STORAGE_KEYS.HISTORY);
-            renderHistory();
-        });
-
-        const manualInput = document.getElementById('manualInput');
-        const clearInputBtn = document.getElementById('clearInputBtn');
-
-        manualInput.addEventListener('input', () => {
-            clearInputBtn.classList.toggle('hidden', manualInput.value.trim() === '');
-        });
-
-        clearInputBtn.addEventListener('click', () => {
-            manualInput.value = '';
-            clearInputBtn.classList.add('hidden');
-            manualInput.focus();
-        });
-
-        document.getElementById('manualSearchForm').addEventListener('submit', (e) => {
-            e.preventDefault();
-            lookupProduct(manualInput.value);
-        });
-
-        document.getElementById('refreshRateBtn').addEventListener('click', () => fetchDailyBcvRate(true));
-        document.getElementById('modalFetchRateBtn').addEventListener('click', () => fetchDailyBcvRate(true));
-
-        const settingsModal = document.getElementById('settingsModal');
-        document.getElementById('openSettingsBtn').addEventListener('click', () => {
-            document.getElementById('bcvRateInput').value = settings.bcvRate ? Number(settings.bcvRate).toFixed(2) : '';
-            document.getElementById('apiUrlInput').value = settings.apiUrl || DEFAULT_API_URL;
-            document.getElementById('feedbackToggle').checked = settings.feedback;
-            settingsModal.classList.remove('hidden');
-            settingsModal.classList.add('flex');
-        });
-
-        document.getElementById('closeSettingsBtn').addEventListener('click', () => {
-            settingsModal.classList.add('hidden');
-            settingsModal.classList.remove('flex');
-        });
-
-        document.getElementById('saveSettingsBtn').addEventListener('click', () => {
-            const newRate = parseFloat(document.getElementById('bcvRateInput').value);
-            const newUrl = document.getElementById('apiUrlInput').value.trim();
-            settings.bcvRate = isNaN(newRate) ? 0 : newRate;
-            settings.rateSource = 'Manual';
-            settings.apiUrl = newUrl || DEFAULT_API_URL;
-            settings.feedback = document.getElementById('feedbackToggle').checked;
-            try { localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings)); } catch (e) {}
-            updateHeaderInfo();
-            settingsModal.classList.add('hidden');
-            settingsModal.classList.remove('flex');
-        });
-
-        loadState();
-    </script>
-</body>
-</html>
+                toggleScanText.
