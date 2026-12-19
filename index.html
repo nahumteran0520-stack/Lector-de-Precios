@@ -377,8 +377,19 @@
             }
         }
 
-        function extractRate(payload) {
-            if (!payload || typeof payload !== 'object') return null;
+       function extractRate(payload) {
+            if (!payload || typeof payload !== 'object' || payload.ok === false) return null;
+
+            // 1. Respuesta directa de tu Apps Script (?action=rate) -> lee bcv.org.ve
+            if (payload.source === 'BCV Directo' && typeof payload.rate === 'number' && payload.rate > 0) {
+                return {
+                    rate: payload.rate,
+                    source: 'BCV Directo',
+                    date: payload.fechaValor || ''
+                };
+            }
+
+            // 2. Respaldo: ve.dolarapi.com
             if (typeof payload.promedio === 'number' && payload.promedio > 0) {
                 return {
                     rate: payload.promedio,
@@ -386,6 +397,8 @@
                     date: (payload.fechaActualizacion || '').slice(0, 10)
                 };
             }
+
+            // 3. Respaldo: pydolarve.org
             const bcvPrice = payload?.monitors?.bcv?.price ?? payload?.bcv?.price;
             if (typeof bcvPrice === 'number' && bcvPrice > 0) {
                 return {
@@ -394,6 +407,7 @@
                     date: payload?.monitors?.bcv?.last_update || payload?.bcv?.last_update || ''
                 };
             }
+
             return null;
         }
 
@@ -406,10 +420,22 @@
                 statusEl.textContent = 'Sincronizando tasa BCV...';
             }
 
+            // Construye la lista poniendo primero tu Apps Script (?action=rate)
+            const endpoints = [];
+            const apiUrl = (settings.apiUrl || '').trim();
+            if (apiUrl) {
+                const sep = apiUrl.includes('?') ? '&' : '?';
+                endpoints.push({ url: `${apiUrl}${sep}action=rate`, timeout: 6000 });
+            }
+            // Agrega tus APIs de respaldo existentes (RATE_ENDPOINTS)
+            if (Array.isArray(RATE_ENDPOINTS)) {
+                RATE_ENDPOINTS.forEach(ep => endpoints.push({ url: ep, timeout: 2500 }));
+            }
+
             let parsed = null;
-            for (const endpoint of RATE_ENDPOINTS) {
+            for (const endpoint of endpoints) {
                 try {
-                    const data = await fetchWithTimeout(endpoint, 2500);
+                    const data = await fetchWithTimeout(endpoint.url, endpoint.timeout);
                     const candidate = extractRate(data);
                     if (candidate && candidate.rate > 0) {
                         parsed = candidate;
