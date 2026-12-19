@@ -714,22 +714,20 @@
                                 <p class="text-xl font-bold text-[#fde047] leading-tight mt-0.5">Bs. ${bsAmount}</p>
                             </div>` : ''}
                         </div>
-                       <div class="grid grid-cols-2 gap-2.5 mt-3">
-    <div class="bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2">
-        <span class="block text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">Código Externo</span>
-        <span class="block text-xs font-bold text-slate-800 mt-0.5 break-all">${escapeHtml(product.barcode)}</span>
-    </div>
-    <div class="bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2">
-        <span class="block text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">Código EPA</span>
-        <span class="block text-xs font-bold text-slate-800 mt-0.5 break-all">${escapeHtml(product.sku)}</span>
-    </div>
-</div>
+                        <div class="grid grid-cols-2 gap-2.5 mt-3">
+                            <div class="bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2">
+                                <span class="block text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">Código Externo</span>
+                                <span class="block text-xs font-bold text-slate-800 mt-0.5 break-all">${product.barcode || '—'}</span>
+                            </div>
+                            <div class="bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2">
+                                <span class="block text-[10px] font-extrabold text-slate-400 uppercase tracking-wider">Código EPA</span>
+                                <span class="block text-xs font-bold text-slate-800 mt-0.5 break-all">${product.sku || '—'}</span>
+                            </div>
                         </div>
                     </div>
                 </div>
             `;
         }
-
         function renderNotFound(code) {
             resultSection.classList.remove('hidden');
             resultSection.innerHTML = `
